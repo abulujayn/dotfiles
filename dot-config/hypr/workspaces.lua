@@ -14,54 +14,27 @@ function Reset_workspace_rules()
         rule:set_enabled(false)
     end
     Workspace_rules = {}
+    Default_workspaces = {}
 end
 
-function Apply_workspace_rules()
-    local monitor
-    local workspace = tostring(1)
-    if Display_profile == "home-office" then
-        monitor = hl.get_monitor("desc:KOGAN AUSTRALIA PTY LTD KAMN32RT1SA 0000000000000").name
-        Default_workspaces[monitor] = workspace
-        table.insert(Workspace_rules, hl.workspace_rule({ workspace = workspace, monitor = monitor, default = true }))
-        hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = monitor }))
-
-        if hl.get_monitor("desc:Invalid Vendor Codename - RTK 0x0000 0x01010101") then
-            workspace = tostring(tonumber(workspace) + 1)
-            monitor = hl.get_monitor("desc:Invalid Vendor Codename - RTK 0x0000 0x01010101").name
+function Apply_workspace_rules(monitors)
+    for _, monitor in ipairs(monitors) do
+        if monitor ~= "" then
+            local workspace = tostring(#Workspace_rules + 1)
             Default_workspaces[monitor] = workspace
-            table.insert(Workspace_rules, hl.workspace_rule({ workspace = workspace, monitor = monitor, default = true }))
-            hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = monitor }))
+            table.insert(Workspace_rules, hl.workspace_rule({
+                workspace = workspace,
+                monitor = monitor,
+                default = true,
+            }))
+
+            -- Don't disturb an already-correct workspace, or create a new one.
+            local existing = hl.get_workspace(workspace)
+            local current_monitor = existing and existing.monitor
+            if existing and (not current_monitor or current_monitor.name ~= monitor) then
+                hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = monitor }))
+            end
         end
-
-        workspace = tostring(tonumber(workspace) + 1)
-        monitor = hl.get_monitor("desc:Dell Inc. DELL C2422HE 5W1XYG3").name
-        Default_workspaces[monitor] = workspace
-        table.insert(Workspace_rules, hl.workspace_rule({ workspace = workspace, monitor = monitor, default = true }))
-        hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = monitor }))
-
-        workspace = tostring(tonumber(workspace) + 1)
-        monitor = "eDP-1"
-        Default_workspaces[monitor] = workspace
-        table.insert(Workspace_rules, hl.workspace_rule({ workspace = workspace, monitor = monitor, default = true }))
-        hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = monitor }))
-    elseif Display_profile == "dual-monitor" then
-        monitor = hl.get_monitor("desc:Invalid Vendor Codename - RTK 0x0000 0x01010101").name
-        Default_workspaces[monitor] = workspace
-        table.insert(Workspace_rules, hl.workspace_rule({ workspace = workspace, monitor = monitor, default = true }))
-        hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = monitor }))
-
-        workspace = tostring(tonumber(workspace) + 1)
-        monitor = "eDP-1"
-        Default_workspaces[monitor] = workspace
-        table.insert(Workspace_rules, hl.workspace_rule({ workspace = workspace, monitor = monitor, default = true }))
-        hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = monitor }))
-    else
-        hl.monitor({
-            output = "eDP-1",
-            position = "0x0",
-            scale = 1.25,
-            cm = "srgb",
-        })
     end
 end
 

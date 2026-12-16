@@ -1,38 +1,52 @@
-local last_profile = nil
+local KOGAN = "desc:KOGAN AUSTRALIA PTY LTD KAMN32RT1SA 0000000000000"
+local DELL = "desc:Dell Inc. DELL C2422HE 5W1XYG3"
+local RTK = "desc:Invalid Vendor Codename - RTK 0x0000 0x01010101"
+local LAPTOP = "eDP-1"
+local last_topology
+local restore_pending = false
+
+local function monitor_name(selector)
+    local monitor = hl.get_monitor(selector)
+    return monitor and monitor.name or ""
+end
 
 local function setup_monitors()
-    Reset_workspace_rules()
+    local kogan, dell, rtk, laptop =
+        monitor_name(KOGAN), monitor_name(DELL), monitor_name(RTK), monitor_name(LAPTOP)
+    local topology = table.concat({ kogan, dell, rtk, laptop }, "|")
 
-    if hl.get_monitor("desc:KOGAN AUSTRALIA PTY LTD KAMN32RT1SA 0000000000000") then
+    -- A lock/unlock can leave the same outputs connected but with stale settings.
+    if not restore_pending and topology == last_topology then
+        return
+    end
+    restore_pending = false
+
+    if kogan ~= "" then
         Display_profile = "home-office"
-    elseif hl.get_monitor("desc:Invalid Vendor Codename - RTK 0x0000 0x01010101") then
+    elseif rtk ~= "" then
         Display_profile = "dual-monitor"
     else
         Display_profile = "laptop"
     end
 
-    if Display_profile == last_profile then
-        return
-    end
-    last_profile = Display_profile
-
+    Reset_workspace_rules()
     if Display_profile == "home-office" then
         hl.monitor({
-            output = "eDP-1",
+            output = LAPTOP,
             position = "6016x831",
             scale = 1.25,
             cm = "srgb",
         })
 
         hl.monitor({
-            output = "desc:Dell Inc. DELL C2422HE 5W1XYG3",
+            output = DELL,
             position = "1536x0",
             scale = 1,
             cm = "srgb",
         })
 
         hl.monitor({
-            output = "desc:Invalid Vendor Codename - RTK 0x0000 0x01010101",
+            output = RTK,
             mode = "2560x1600@144.00Hz",
             position = "4096x1190",
             scale = 1.67,
@@ -40,14 +54,14 @@ local function setup_monitors()
         })
 
         hl.monitor({
-            output = "desc:KOGAN AUSTRALIA PTY LTD KAMN32RT1SA 0000000000000",
+            output = KOGAN,
             position = "3456x-250",
             scale = 1,
             cm = "srgb",
         })
     elseif Display_profile == "dual-monitor" then
         hl.monitor({
-            output = "desc:Invalid Vendor Codename - RTK 0x0000 0x01010101",
+            output = RTK,
             mode = "2560x1600@144.00Hz",
             position = "0x-960",
             scale = 1.67,
@@ -55,32 +69,44 @@ local function setup_monitors()
         })
 
         hl.monitor({
-            output = "eDP-1",
+            output = LAPTOP,
             position = "0x0",
             scale = 1,
             cm = "srgb",
         })
     else
         hl.monitor({
-            output = "eDP-1",
+            output = LAPTOP,
             position = "0x0",
-            scale = 1,
+            scale = 1.25,
             cm = "srgb",
         })
     end
 
-    Apply_workspace_rules()
+    if Display_profile == "home-office" then
+        Apply_workspace_rules({ kogan, rtk, dell, laptop })
+    elseif Display_profile == "dual-monitor" then
+        Apply_workspace_rules({ rtk, laptop })
+    end
+    last_topology = topology
 end
 
 setup_monitors()
 local timer = hl.timer(setup_monitors, {
     type = "oneshot",
-    timeout = 300,
+    timeout = 450,
 })
 timer:set_enabled(false)
+
 local function schedule_setup()
     timer:set_enabled(false)
     timer:set_enabled(true)
+end
+
+-- Called by the Noctalia unlock hook; share the hotplug debounce timer.
+function Schedule_monitor_restore()
+    restore_pending = true
+    schedule_setup()
 end
 
 hl.on("monitor.added", schedule_setup)
