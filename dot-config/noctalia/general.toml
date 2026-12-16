@@ -22,4 +22,5 @@ transition = ["stripes"]
 transition_duration = 250
 
 [location]
+auto_locate = true
 address = "Amaroo ACT, Australia"
