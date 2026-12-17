@@ -92,8 +92,14 @@ local function setup_monitors()
 end
 
 setup_monitors()
-local timer = hl.timer(setup_monitors, {
-    type = "oneshot",
+-- A Hyprland one-shot is destroyed after firing and cannot be rearmed.
+-- Keep this timer reusable, but stop it after each debounced event batch.
+local timer
+timer = hl.timer(function()
+    timer:set_enabled(false)
+    setup_monitors()
+end, {
+    type = "repeat",
     timeout = 450,
 })
 timer:set_enabled(false)
