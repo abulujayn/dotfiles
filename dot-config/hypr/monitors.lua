@@ -4,6 +4,7 @@ local RTK = "desc:Invalid Vendor Codename - RTK 0x0000 0x01010101"
 local LAPTOP = "eDP-1"
 local last_topology
 local restore_pending = false
+local hotplug_pending = false
 
 local function monitor_name(selector)
     local monitor = hl.get_monitor(selector)
@@ -71,7 +72,7 @@ local function setup_monitors()
         hl.monitor({
             output = LAPTOP,
             position = "0x0",
-            scale = 1,
+            scale = 1.25,
             cm = "srgb",
         })
     else
@@ -91,13 +92,29 @@ local function setup_monitors()
     last_topology = topology
 end
 
+local function select_defaults_on_empty_screens()
+    for name, target in pairs(Default_workspaces) do
+        local monitor = hl.get_monitor(name)
+        local active = monitor and monitor.active_workspace
+        if active and active.windows == 0 and tostring(active.id) ~= target
+            and not monitor.active_special_workspace then
+            monitor:set_workspace(target)
+        end
+    end
+end
+
 setup_monitors()
 -- A Hyprland one-shot is destroyed after firing and cannot be rearmed.
 -- Keep this timer reusable, but stop it after each debounced event batch.
 local timer
 timer = hl.timer(function()
     timer:set_enabled(false)
+    local hotplug = hotplug_pending
+    hotplug_pending = false
     setup_monitors()
+    if hotplug then
+        select_defaults_on_empty_screens()
+    end
 end, {
     type = "repeat",
     timeout = 450,
@@ -115,5 +132,10 @@ function Schedule_monitor_restore()
     schedule_setup()
 end
 
-hl.on("monitor.added", schedule_setup)
-hl.on("monitor.removed", schedule_setup)
+local function schedule_hotplug()
+    hotplug_pending = true
+    schedule_setup()
+end
+
+hl.on("monitor.added", schedule_hotplug)
+hl.on("monitor.removed", schedule_hotplug)
