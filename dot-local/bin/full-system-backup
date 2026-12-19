@@ -1,0 +1,75 @@
+#!/usr/bin/bash
+# File-level Restic backup of ThinkPad to the verified ESSD volume.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+die() { printf '%s\n' "$*" >&2; exit 1; }
+[[ ${EUID} == 0 && $(hostname -s) == thinkpad ]] || die "Run this with sudo on ThinkPad."
+[[ -t 0 ]] || die "Run this interactively so you can enter the repository passphrase."
+[[ -x /usr/bin/restic ]] || die "Install the Fedora restic package first."
+mount=/run/media/abulujayn/essd
+repo=$mount/backups/thinkpad
+[[ $(findmnt -rn -M "$mount" -o UUID) == EBF7-7258 ]] || die "The expected ESSD is not mounted at $mount."
+[[ $(findmnt -rn -M "$mount" -o FSTYPE) == exfat ]] || die "Unexpected ESSD filesystem."
+[[ ,$(findmnt -rn -M "$mount" -o VFS-OPTIONS), == *,rw,* ]] || die "ESSD is read-only."
+[[ -b $(findmnt -rn -M "$mount" -o SOURCE) ]] || die "ESSD is not mounted from a block device."
+for src in / /home /boot /boot/efi; do
+    mountpoint -q "$src" || die "Expected mount is missing: $src."
+done
+if ps -eo comm= | grep -E '^(qemu|qemu-|kvm)' >/dev/null; then
+    die "A virtual machine is running. Shut it down cleanly before backing up its disk."
+fi
+exec 9>/run/lock/thinkpad-essd-restic.lock
+flock -n 9 || die "Another ThinkPad ESSD backup is already running."
+for p in "$mount/backups" "$repo"; do
+    [[ ! -L $p && ( ! -e $p || -d $p ) ]] || die "Unsafe destination: $p"
+done
+existing=0
+if [[ -e $repo/config ]]; then
+    [[ -f $repo/config && ! -L $repo/config ]] || die "Unsafe repository config."
+    existing=1
+elif [[ -d $repo && -n $(find "$repo" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
+    die "Destination is not empty and is not a Restic repository."
+fi
+unset RESTIC_PASSWORD RESTIC_PASSWORD_FILE RESTIC_PASSWORD_COMMAND RESTIC_REPOSITORY RESTIC_REPOSITORY_FILE
+if (( existing )); then
+    IFS= read -rs -p 'ESSD repository passphrase: ' RESTIC_PASSWORD; printf '\n'
+else
+    echo "Choose a strong passphrase and save it in your password manager. It cannot be recovered from ESSD."
+    IFS= read -rs -p 'New ESSD repository passphrase: ' RESTIC_PASSWORD; printf '\n'
+    IFS= read -rs -p 'Repeat passphrase: ' again; printf '\n'
+    [[ $RESTIC_PASSWORD == "$again" ]] || die "Passphrases do not match."
+    unset again
+fi
+[[ -n $RESTIC_PASSWORD ]] || die "Empty passphrases are not allowed."
+export RESTIC_PASSWORD
+restic_essd() { /usr/bin/restic --repo "$repo" --no-cache "$@"; }
+if (( ! existing )); then
+    mkdir -p -- "$repo"
+    restic_essd init
+else
+    restic_essd cat config >/dev/null
+fi
+tag="essd-$(date -u +%Y%m%dT%H%M%SZ)-$(/usr/bin/cat /proc/sys/kernel/random/uuid)"
+rc=0
+/usr/bin/nice -n 10 /usr/bin/ionice -c 2 -n 7 /usr/bin/restic --repo "$repo" --no-cache backup \
+    --one-file-system --host thinkpad --tag thinkpad-system --tag "$tag" \
+    --exclude /dev --exclude /proc --exclude /sys --exclude /run \
+    --exclude /var/lib/nfs/rpc_pipefs \
+    / /home /boot /boot/efi || rc=$?
+case "$rc" in
+    0) ;;
+    3) die "Restic saved an incomplete snapshot. Review the warnings; do not treat it as a full backup." ;;
+    *) die "Backup failed with Restic exit code $rc." ;;
+esac
+id=$(restic_essd snapshots --json --host thinkpad --tag "$tag" |
+    python3 -c 'import json,sys; x=json.load(sys.stdin); assert len(x)==1; print(x[0]["id"])')
+restic_essd check --read-data-subset=1/20
+restic_essd dump "$id" /usr/lib/os-release | cmp -s - /usr/lib/os-release
+sync -f "$repo"
+stamp=$(mktemp /run/thinkpad-essd-backup.XXXXXXXX)
+printf 'verified_at=%s\nsnapshot=%s\nverification=repository metadata, 1/20 pack sample, and compared restored os-release\n' \
+    "$(date -Iseconds)" "$id" >"$stamp"
+chmod 644 "$stamp"
+mv -fT -- "$stamp" /run/thinkpad-essd-backup.result
+printf 'Verified snapshot %.12s. This is a file backup, not a bootable disk image.\n' "$id"
