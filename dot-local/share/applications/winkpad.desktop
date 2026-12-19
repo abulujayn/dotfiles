@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=winkpad
+Comment=Open the winkpad virtual machine
+Exec=sh -c "if ! virsh -c qemu:///system domstate winkpad | grep -qx running; then virsh -c qemu:///system start winkpad; fi; exec virt-viewer -c qemu:///system winkpad"
+Icon=windows-vm
+Terminal=false
+Categories=System;Emulator;
+StartupNotify=true
