@@ -1,0 +1,115 @@
+#!/usr/bin/python3
+import hashlib
+import hmac
+import os
+import socket
+import ssl
+import subprocess
+import sys
+
+HOSTS = {'local': 'titan.local', 'tailnet': 'titan.amarok-economy.ts.net'}
+USER = 'abulujayn'
+PIN = '02da93889ca7bee274363dd952c095b26780684a285bd36f3c5bad35148d5549'
+ATTRIBUTES = ['service', 'titan-rdp', 'account', USER]
+
+def exact(sock, count):
+    data = b''
+    while len(data) < count:
+        part = sock.recv(count - len(data))
+        if not part:
+            raise OSError('Titan closed the connection during certificate verification')
+        data += part
+    return data
+
+class RouteUnavailable(OSError):
+    """DNS resolution or the TCP connection failed before RDP negotiation."""
+
+
+def verify(host):
+    try:
+        conn = socket.create_connection((host, 3389), timeout=3)
+    except OSError as error:
+        raise RouteUnavailable(str(error)) from error
+    with conn as sock:
+        sock.sendall(bytes.fromhex('030000130ee000000000000100080002000000'))
+        head = exact(sock, 4)
+        size = int.from_bytes(head[2:], 'big')
+        if head[:2] != b'\x03\x00' or not 12 <= size <= 256:
+            raise OSError('Unexpected response from RDP server')
+        reply = exact(sock, size - 4)
+        if reply[-8] != 2 or int.from_bytes(reply[-4:], 'little') not in (2, 8):
+            raise OSError('RDP server did not negotiate Network Level Authentication')
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        # The remote certificate is checked explicitly against a pin read on Titan.
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        with ctx.wrap_socket(sock, server_hostname=host) as tls:
+            actual = hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()
+            if not hmac.compare_digest(actual, PIN):
+                raise OSError('RDP certificate changed. Verify Titan before updating the pin.')
+
+def notify(message):
+    print(message, file=sys.stderr)
+    subprocess.run(['/usr/bin/notify-send', 'Titan Remote Desktop', message], check=False)
+    return 1
+
+def choose_host(route):
+    if route == 'auto':
+        try:
+            verify(HOSTS['local'])
+        except RouteUnavailable:
+            route = 'tailnet'
+        else:
+            return HOSTS['local']
+    host = HOSTS[route]
+    verify(host)
+    return host
+
+
+def main():
+    args = sys.argv[1:]
+    check = '--check' in args
+    if check:
+        args.remove('--check')
+    if len(args) > 1 or (args and args[0] not in (*HOSTS, 'auto')):
+        return 2
+    try:
+        host = choose_host(args[0] if args else 'auto')
+    except OSError as error:
+        return notify(f'Titan: {error}. No credentials sent.')
+    if check:
+        print(f'{host}: Titan certificate verified')
+        return 0
+    try:
+        item = subprocess.run(['/usr/bin/secret-tool', 'lookup', *ATTRIBUTES],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=90)
+    except subprocess.TimeoutExpired:
+        return notify('The keyring did not unlock. No credentials sent.')
+    password = item.stdout.removesuffix(b'\n')
+    if item.returncode or not password or b'\n' in password or b'\r' in password:
+        return notify('No usable password in the unlocked keyring. Save it using secret-tool.')
+    # Only our SDL windows match; let the compositor maximise them.
+    if os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
+        try:
+            subprocess.run(['/usr/bin/hyprctl', 'eval', 'if not TitanRdpMaximiseRule then TitanRdpMaximiseRule = hl.window_rule({name="titan-rdp-launchers-maximise", match={class="^titan-rdp-launcher$"}, maximize=true}) end'],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=2, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    try:
+        # Explicit local Windows domain and console callbacks matched the live LAN test.
+        args = [f'/v:{host}'.encode(), f'/u:{USER}'.encode(), b'/d:TITAN', b'/size:1280x800',
+                b'/dynamic-resolution', b'/sec:nla', b'/drive:home,/home/abulujayn',
+                f'/cert:deny,fingerprint:sha256:{PIN}'.encode(),
+                b'+force-console-callbacks', b'/p:' + password]
+        result = subprocess.run(['/usr/bin/sdl-freerdp', '/args-from:stdin'],
+            input=b'\n'.join(args)+b'\n', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env={**os.environ, 'SDL_VIDEODRIVER': 'wayland', 'SDL_APP_ID': 'titan-rdp-launcher'}, check=False)
+        # FreeRDP can return nonzero after an ordinary disconnect.
+        # Keep wrapper alerts for verified preflight and keyring failures only.
+        return result.returncode
+    finally:
+        del password, item
+
+if __name__ == '__main__':
+    sys.exit(main())

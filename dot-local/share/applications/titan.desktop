@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=titan
+Comment=Connect to Titan using FreeRDP SDL
+Exec=/home/abulujayn/.local/bin/titan-rdp
+Icon=windows-vm
+Terminal=false
+Categories=Network;RemoteAccess;
