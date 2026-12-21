@@ -91,7 +91,7 @@ def main():
     try:
         # Explicit local Windows domain and console callbacks matched the live LAN test.
         args = [f'/v:{host}'.encode(), f'/u:{USER}'.encode(), b'/d:TITAN', b'/size:1280x800',
-                b'/dynamic-resolution', b'/sec:nla', b'/drive:home,/home/abulujayn',
+                b'/dynamic-resolution', b'/scale-desktop:100', b'/scale-device:100', b'/sec:nla', b'/drive:home,/home/abulujayn',
                 f'/cert:deny,fingerprint:sha256:{PIN}'.encode(),
                 b'+force-console-callbacks', b'/p:' + password]
         result = subprocess.run(['/usr/bin/sdl-freerdp', '/args-from:stdin'],
