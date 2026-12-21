@@ -58,7 +58,7 @@ tag="essd-$(date -u +%Y%m%dT%H%M%SZ)-$(/usr/bin/cat /proc/sys/kernel/random/uuid
 rc=0
 /usr/bin/nice -n 10 /usr/bin/ionice -c 2 -n 7 /usr/bin/restic --repo "$repo" --no-cache backup \
     --one-file-system --host thinkpad --tag thinkpad-system --tag "$tag" \
-    --exclude /dev --exclude /proc --exclude /sys --exclude /run \
+    --exclude /dev --exclude /proc --exclude /sys --exclude /run --exclude /tmp \
     --exclude /var/lib/nfs/rpc_pipefs \
     / /home /boot /boot/efi || rc=$?
 case "$rc" in
