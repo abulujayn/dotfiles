@@ -4,8 +4,12 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 die() { printf '%s\n' "$*" >&2; exit 1; }
-[[ ${EUID} == 0 && $(hostname -s) == thinkpad ]] || die "Run this with sudo on ThinkPad."
+[[ $(hostname -s) == thinkpad ]] || die "Run this on ThinkPad."
 [[ -t 0 ]] || die "Run this interactively so you can enter the repository passphrase."
+if (( EUID != 0 )); then
+    script=$(/usr/bin/readlink -f -- "${BASH_SOURCE[0]}") || die "Could not resolve the backup helper path."
+    exec /usr/bin/sudo -- "$script" "$@"
+fi
 [[ -x /usr/bin/restic ]] || die "Install the Fedora restic package first."
 mount=/run/media/abulujayn/essd
 repo=$mount/backups/thinkpad
