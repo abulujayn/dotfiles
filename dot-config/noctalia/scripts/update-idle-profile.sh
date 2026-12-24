@@ -45,7 +45,9 @@ timeout = $lock_timeout
 
 [idle.behavior.screen-off]
 enabled = true
-action = "screen_off"
+action = "command"
+command = "~/.config/noctalia/scripts/screen-power.sh off"
+resume_command = "~/.config/noctalia/scripts/screen-power.sh on"
 timeout = $screen_timeout
 locked_timeout = $locked_screen_timeout
 

@@ -5,7 +5,6 @@ local LAPTOP = "eDP-1"
 local last_topology
 local restore_pending = false
 local hotplug_pending = false
-local rtk_sleeping = false
 
 local function monitor_name(selector)
     local monitor = hl.get_monitor(selector)
@@ -15,25 +14,11 @@ end
 local function configure_rtk()
     hl.monitor({
         output = RTK,
-        disabled = false,
         mode = "2560x1600@144.00Hz",
         position = Display_profile == "home-office" and "4096x1190" or "0x-960",
         scale = 1.67,
         cm = "srgb",
     })
-end
-
-local function other_displays_asleep()
-    local asleep = false
-    for _, monitor in ipairs(hl.get_monitors()) do
-        if monitor.enabled and "desc:" .. monitor.description ~= RTK then
-            if monitor.dpms_status then
-                return false
-            end
-            asleep = true
-        end
-    end
-    return asleep
 end
 
 local function setup_monitors()
@@ -119,17 +104,6 @@ end
 setup_monitors()
 local timer
 local function process_hotplug()
-    -- Wait for the other screens to wake before rebuilding the layout.
-    if rtk_sleeping then
-        if not restore_pending and other_displays_asleep() then
-            return
-        end
-        rtk_sleeping = false
-        configure_rtk()
-        -- Give Hyprland a turn to enable the output before resolving workspaces.
-        restore_pending = true
-        return
-    end
     timer:set_enabled(false)
     local hotplug = hotplug_pending
     hotplug_pending = false
@@ -161,12 +135,4 @@ local function schedule_hotplug()
 end
 
 hl.on("monitor.added", schedule_hotplug)
-hl.on("monitor.removed", function(monitor)
-    -- The RTK disconnects on DPMS off. Reapplying DPMS to the new output
-    -- triggers another disconnect, so keep it disabled across the reconnect.
-    if not rtk_sleeping and "desc:" .. monitor.description == RTK and other_displays_asleep() then
-        rtk_sleeping = true
-        hl.monitor({ output = RTK, disabled = true })
-    end
-    schedule_hotplug()
-end)
+hl.on("monitor.removed", schedule_hotplug)
