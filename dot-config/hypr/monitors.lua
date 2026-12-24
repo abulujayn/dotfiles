@@ -5,10 +5,35 @@ local LAPTOP = "eDP-1"
 local last_topology
 local restore_pending = false
 local hotplug_pending = false
+local rtk_sleeping = false
 
 local function monitor_name(selector)
     local monitor = hl.get_monitor(selector)
     return monitor and monitor.name or ""
+end
+
+local function configure_rtk()
+    hl.monitor({
+        output = RTK,
+        disabled = false,
+        mode = "2560x1600@144.00Hz",
+        position = Display_profile == "home-office" and "4096x1190" or "0x-960",
+        scale = 1.67,
+        cm = "srgb",
+    })
+end
+
+local function other_displays_asleep()
+    local asleep = false
+    for _, monitor in ipairs(hl.get_monitors()) do
+        if monitor.enabled and "desc:" .. monitor.description ~= RTK then
+            if monitor.dpms_status then
+                return false
+            end
+            asleep = true
+        end
+    end
+    return asleep
 end
 
 local function setup_monitors()
@@ -46,13 +71,7 @@ local function setup_monitors()
             cm = "srgb",
         })
 
-        hl.monitor({
-            output = RTK,
-            mode = "2560x1600@144.00Hz",
-            position = "4096x1190",
-            scale = 1.67,
-            cm = "srgb",
-        })
+        configure_rtk()
 
         hl.monitor({
             output = KOGAN,
@@ -61,13 +80,7 @@ local function setup_monitors()
             cm = "srgb",
         })
     elseif Display_profile == "dual-monitor" then
-        hl.monitor({
-            output = RTK,
-            mode = "2560x1600@144.00Hz",
-            position = "0x-960",
-            scale = 1.67,
-            cm = "srgb",
-        })
+        configure_rtk()
 
         hl.monitor({
             output = LAPTOP,
@@ -104,10 +117,19 @@ local function select_defaults_on_empty_screens()
 end
 
 setup_monitors()
--- A Hyprland one-shot is destroyed after firing and cannot be rearmed.
--- Keep this timer reusable, but stop it after each debounced event batch.
 local timer
-timer = hl.timer(function()
+local function process_hotplug()
+    -- Wait for the other screens to wake before rebuilding the layout.
+    if rtk_sleeping then
+        if not restore_pending and other_displays_asleep() then
+            return
+        end
+        rtk_sleeping = false
+        configure_rtk()
+        -- Give Hyprland a turn to enable the output before resolving workspaces.
+        restore_pending = true
+        return
+    end
     timer:set_enabled(false)
     local hotplug = hotplug_pending
     hotplug_pending = false
@@ -115,15 +137,16 @@ timer = hl.timer(function()
     if hotplug then
         select_defaults_on_empty_screens()
     end
-end, {
-    type = "repeat",
-    timeout = 450,
-})
-timer:set_enabled(false)
+end
 
 local function schedule_setup()
-    timer:set_enabled(false)
-    timer:set_enabled(true)
+    -- Create on first use. Hyprland's offline verifier has no running event loop.
+    if not timer then
+        timer = hl.timer(process_hotplug, { type = "repeat", timeout = 450 })
+    else
+        timer:set_enabled(false)
+        timer:set_enabled(true)
+    end
 end
 
 -- Called by the Noctalia unlock hook; share the hotplug debounce timer.
@@ -138,4 +161,12 @@ local function schedule_hotplug()
 end
 
 hl.on("monitor.added", schedule_hotplug)
-hl.on("monitor.removed", schedule_hotplug)
+hl.on("monitor.removed", function(monitor)
+    -- The RTK disconnects on DPMS off. Reapplying DPMS to the new output
+    -- triggers another disconnect, so keep it disabled across the reconnect.
+    if not rtk_sleeping and "desc:" .. monitor.description == RTK and other_displays_asleep() then
+        rtk_sleeping = true
+        hl.monitor({ output = RTK, disabled = true })
+    end
+    schedule_hotplug()
+end)
