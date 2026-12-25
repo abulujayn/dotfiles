@@ -62,5 +62,5 @@ for _, binding in ipairs({
 }) do
     hl.bind(binding[1], hl.dsp.exec_cmd(noctalia .. binding[2]), { locked = true, repeating = true })
 end
-hl.bind("XF86PowerOff", hl.dsp.exec_cmd(noctalia .. "panel-toggle session"),
-    { locked = true, dont_inhibit = true, long_press = false, release = false })
+-- A wake press on the lock screen should leave the menu closed.
+hl.bind("XF86PowerOff", hl.dsp.exec_cmd(noctalia .. "panel-open session"), { dont_inhibit = true })

@@ -47,4 +47,8 @@ require("workspaces")
 require("monitors")
 require("keybinds")
 
-hl.on("hyprland.start", function() hl.exec_cmd("noctalia") end)
+hl.on("hyprland.start", function()
+    -- Leave the power key to Hyprland until the compositor exits.
+    hl.exec_cmd([[systemd-inhibit --what=handle-power-key --who=Hyprland --why="Noctalia session menu" waitpid "$PPID"]])
+    hl.exec_cmd("noctalia")
+end)
